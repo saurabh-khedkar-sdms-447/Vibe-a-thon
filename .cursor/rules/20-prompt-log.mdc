@@ -1,0 +1,11 @@
+---
+description: Keep the submitted prompt log accurate while building.
+alwaysApply: true
+---
+
+# Prompt log
+
+- After each user prompt that directs planning or building, append it to `PROMPTS.md` before the next implementation step.
+- Record the exact prompt text, the step name, and the time if known.
+- Do not rewrite earlier prompts to look better after the fact.
+- Do not log secrets, tokens, or client data.

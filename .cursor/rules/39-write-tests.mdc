@@ -1,0 +1,15 @@
+---
+description: Every code change gets a test that fails without the fix
+alwaysApply: true
+---
+
+# Tests
+
+- New behavior: add a test.
+- Bug: a test that failed before and passes now.
+- API: call the route. Check status and shape.
+- Business rules: unit test with fakes.
+- Screen: component test if the project already has them.
+- Nest: `*.spec.ts` next to the file. Next: `*.test.ts(x)`.
+- Run that project's test script. Do not finish on red.
+- If time is short, test the main flow and the rule that decides the result first, then say what was not covered.

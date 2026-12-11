@@ -1,0 +1,42 @@
+---
+description: OWASP Top 10, QA checklist, testing and Playwright standards. Apply when changing code, APIs, auth, input handling, UI, or before completing a task.
+alwaysApply: true
+---
+
+# Quality & Security
+
+Check only what the change can touch. Skip what does not apply.
+
+## Security (OWASP Top 10)
+- A01 Broken Access Control: auth + role/ownership check on every route and record.
+- A02 Cryptographic Failures: no plaintext secrets/PII; TLS; strong hashing; no hardcoded keys.
+- A03 Injection: parameterized queries; validate input; encode output (SQL, XSS, command).
+- A04 Insecure Design: abuse cases, rate limits, safe defaults, server-side validation.
+- A05 Security Misconfiguration: secure headers, CORS, debug off, no default creds.
+- A06 Vulnerable Components: no known-bad deps; ask before adding any library outside the chosen stack.
+- A07 Authentication Failures: sessions/tokens expire, CSRF protection, lockout/throttle.
+- A08 Software/Data Integrity: verify webhooks/signatures/uploads; safe deserialization.
+- A09 Logging & Monitoring Failures: log security events; never log secrets/PII.
+- A10 SSRF: allowlist outbound URLs; block internal addresses.
+
+## QA checklist (after every change)
+- UI, field validation, roles/permissions, API status + shape.
+- Security, accessibility (keyboard, labels), performance.
+- Edge cases: empty, huge, bad input, no permission, double submit.
+- State: what changed, why, files, risks, tests, edge cases, regression impact.
+- Not done until every applicable check passes.
+
+## Testing
+- Detect the project's test framework and file naming BEFORE adding tests; follow it.
+- New behavior: add a test. Bug: a test that fails before and passes after.
+- API route: call it, assert status + response shape. Business logic: unit test with fakes.
+- UI: component test if the project already has them.
+- Examples only: NestJS + Jest `*.spec.ts`, React Testing Library `*.test.tsx`.
+- Run what the project uses (typecheck, lint, build, unit, integration) for touched code.
+- Do not finish on red.
+- During the 90 minutes, cover the main flow and the rules that decide a result. Do not block the demo on a full unused suite.
+
+## Playwright (only if configured)
+- Happy path, negative path, boundary cases.
+- Mobile, tablet, desktop viewports.
+- Report what ran and what did not.

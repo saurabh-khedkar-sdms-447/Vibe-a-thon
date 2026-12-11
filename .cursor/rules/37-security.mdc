@@ -1,0 +1,16 @@
+---
+description: Access, injection, and secrets check on each change
+alwaysApply: true
+---
+
+# Security
+
+Check only what this change can break:
+
+- Who can call it (login, role)
+- User input in queries, pages, files, or links
+- Secrets, tokens, sessions
+- Fake requests from another site, and flooding
+- Logs that hide a failure or show private data
+
+Skip checks that do not apply. Do not write an audit essay.

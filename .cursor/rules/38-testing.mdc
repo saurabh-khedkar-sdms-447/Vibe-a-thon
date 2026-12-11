@@ -1,0 +1,12 @@
+---
+description: Run the checks that match the files you changed
+alwaysApply: true
+---
+
+# Checks before done
+
+Run what this repo already uses for the files you touched: types, lint, and the matching tests.
+
+If you changed a screen and browser tests exist: normal path, bad input, edges, phone and desktop.
+
+Say what you ran and what you could not run.

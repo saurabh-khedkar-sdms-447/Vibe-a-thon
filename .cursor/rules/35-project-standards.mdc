@@ -1,0 +1,17 @@
+---
+description: Smallest safe change. Reuse what already exists.
+alwaysApply: true
+---
+
+# Before you edit
+
+1. Understand the full path.
+2. Find why it fails.
+3. List the files that change.
+4. Copy the pattern already in the repo.
+5. Change only what is required.
+6. Check nothing else broke.
+
+Do not add a second API, screen, or copy of the same logic. Do not hardcode. Do not ignore type, lint, or build errors.
+
+Keep old behavior working. Handle errors. Log when a failure would be silent. Think about speed and who is allowed to do it.

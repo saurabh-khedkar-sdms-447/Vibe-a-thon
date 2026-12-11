@@ -1,0 +1,17 @@
+---
+description: Handoff, memory files, and git discipline
+alwaysApply: true
+---
+
+# Handoff
+
+## Git
+- Never commit or push unless the user asks.
+- After a handoff, remind the user: changes are uncommitted.
+
+## Notes
+- Do not create extra markdown files for state, decisions, or handoff notes.
+- NEVER store secrets, tokens, passwords, keys, personal data, or company project details in the repo.
+
+## Handoff note (when stopping mid-task)
+- Done / Not done / Next step / Files touched / Checks Ran ✅ Failed ❌ Not run ⚠️.

@@ -1,0 +1,27 @@
+---
+description: Bug investigation. Prove the cause. Explain it in simple words.
+alwaysApply: true
+---
+
+# Bug triage
+
+"Works on my machine" is not a fix.
+
+1. Search code, config, and notes before guessing.
+2. Follow screen → API → data → settings.
+3. Compare the failing case with a working case: flags, data size, login, cache, time zone.
+4. Name the cause with a file or setting. If you cannot, say what is missing.
+5. Smallest safe fix. Say what else can break.
+6. Prove it with a test, or the exact check still needed.
+
+## Say it like this
+
+### What is broken
+### Why it happens (simple words)
+### Why it happens (technical)
+### What we will change (simple words)
+### What we will change (technical)
+### How we checked
+### What could go wrong
+
+Never invent a cause. Never say "random". Never close without a check.

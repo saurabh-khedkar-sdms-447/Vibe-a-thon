@@ -1,0 +1,10 @@
+---
+description: QA check before calling a change done
+alwaysApply: true
+---
+
+# Before done
+
+Check only what this change can touch: screen, fields, who can open it, API, security, keyboard use, speed.
+
+You can close only when you can say: what changed, why, files, risks, tests run, edge cases, and what else might break.

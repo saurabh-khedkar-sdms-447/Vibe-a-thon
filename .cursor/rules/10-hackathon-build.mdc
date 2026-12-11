@@ -1,0 +1,17 @@
+---
+description: How to plan and build the Vibe-a-thon solution after the problem is given.
+alwaysApply: true
+---
+
+# Build rules for the 90 minutes
+
+1. First reply after the problem: restate the problem, users, must-have flows, assumptions, and a timed plan. Put that plan in `README.md`. Do not scaffold in that same step unless the user says to start building.
+2. Choose the smallest stack that can demo the required flows. Default: Next.js App Router, TypeScript, file or in-memory storage. Use NestJS only if a separate API is clearly needed. Add SQLite only if the problem needs durable queries.
+3. Standard packages for the chosen stack may be installed without a separate approval. Ask before any other new dependency.
+4. After the user approves the plan, implement in this order: scaffold, core flow, remaining must-haves, usability states, README and demo script, then verify.
+5. One working path beats unused architecture. No fake buttons. No hardcoded secrets.
+6. UI: one primary action per screen, labelled fields, loading, empty, error, and success states. Check a narrow and a desktop width when a browser is available.
+7. Validate input at the boundary. Keep secrets out of code, logs, and the client bundle.
+8. Before calling it done: run the project's typecheck or build, exercise the main flow, and record prompts in `PROMPTS.md`.
+9. README must say how to install, how to run, and a short demo script a judge can follow.
+10. Do not create extra markdown files. Keep only `README.md` and `PROMPTS.md`, plus files the running app itself needs.
