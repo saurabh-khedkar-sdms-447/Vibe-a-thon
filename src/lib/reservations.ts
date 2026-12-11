@@ -1,3 +1,5 @@
+import { billFor, commerceLabel, nextKitchenOrder, orderProgress } from "./bill";
+import { refundSettled } from "./payments";
 import { RESTAURANT_CONFIG as CFG } from "./config";
 import { isValidPhone, normalizePhone } from "./phone";
 import { createReference } from "./reference";
@@ -14,6 +16,8 @@ import {
 } from "./time";
 import type {
   DerivedTableStatus,
+  OrderStatus,
+  PaymentStanding,
   Reservation,
   ReservationStatus,
   StoreData,
@@ -233,6 +237,8 @@ export type GuestReservation = {
   whenLabel: string;
   status: ReservationStatus;
   canCancel: boolean;
+  /** Present on a cancel response. Simulated refund of settled paise. */
+  refundedPaise?: number;
 };
 
 export function toGuestView(reservation: Reservation, now: Date): GuestReservation {
@@ -362,7 +368,12 @@ export function cancelGuestReservation(
     return fail("conflict", "This booking can no longer be cancelled online.");
   }
   const updated: Reservation = { ...reservation, status: "cancelled" };
-  return { ok: true, value: toGuestView(updated, now), store: replace(store, updated) };
+  const refunded = refundSettled(replace(store, updated), reservation.id, now);
+  return {
+    ok: true,
+    value: { ...toGuestView(updated, now), refundedPaise: refunded.refundedPaise },
+    store: refunded.store,
+  };
 }
 
 // ---------- Host: actions and walk-ins ----------
@@ -425,7 +436,7 @@ export function applyHostAction(
   reservationId: string,
   action: HostAction,
   now: Date,
-): Outcome<Reservation> {
+): Outcome<Reservation & { refundedPaise?: number }> {
   const reservation = store.reservations.find((r) => r.id === reservationId);
   if (!reservation) {
     return fail("not_found", "That reservation no longer exists.");
@@ -458,11 +469,16 @@ export function applyHostAction(
     }
     case "complete": {
       const end = new Date(reservation.end);
+      const start = new Date(reservation.start);
+      const finished = now < end ? now : end;
+      // Completing during the early-seating window can be before the booked start.
+      // The stored end must stay after the start, or the database rejects the row.
+      const safeEnd = finished.getTime() > start.getTime() ? finished : new Date(start.getTime() + 1000);
       updated = {
         ...reservation,
         status: "completed",
         completedAt: now.toISOString(),
-        end: (now < end ? now : end).toISOString(),
+        end: safeEnd.toISOString(),
       };
       break;
     }
@@ -472,6 +488,10 @@ export function applyHostAction(
     case "no_show":
       updated = { ...reservation, status: "no_show" };
       break;
+  }
+  if (action === "cancel" || action === "no_show") {
+    const refunded = refundSettled(replace(store, updated), reservation.id, now);
+    return { ok: true, value: { ...updated, refundedPaise: refunded.refundedPaise }, store: refunded.store };
   }
   return { ok: true, value: updated, store: replace(store, updated) };
 }
@@ -583,6 +603,8 @@ export type FloorTable = TableRecord & {
   guestName?: string;
   partySize?: number;
   reservationId?: string;
+  /** Kitchen and payment, for example "Placed · Deposit". Absent when there is neither. */
+  commerceLabel?: string;
 };
 
 export type HostReservation = Reservation & {
@@ -591,6 +613,9 @@ export type HostReservation = Reservation & {
   endLabel: string;
   late: boolean;
   actions: HostAction[];
+  orderStatus: OrderStatus | null;
+  orderId: string | null;
+  paymentStanding: PaymentStanding;
 };
 
 export type HostView = {
@@ -667,6 +692,33 @@ export function floorTable(store: StoreData, table: TableRecord, now: Date): Flo
   };
 }
 
+/**
+ * Next moment a screen changes with no write: seating opens, a guest can no longer cancel online,
+ * grace runs out (late, no-show), a turn ends, or a done table becomes free. Null when nothing is pending.
+ */
+export function nextTimeChange(store: StoreData, now: Date): Date | null {
+  const resetMs = CFG.tableResetMinutes * MINUTE_MS;
+  let next = Infinity;
+  const consider = (ms: number) => {
+    if (ms > now.getTime() && ms < next) next = ms;
+  };
+  for (const r of store.reservations) {
+    const start = new Date(r.start).getTime();
+    const end = new Date(r.end).getTime();
+    if (r.status === "booked") {
+      consider(start - GRACE_MS);
+      consider(start);
+      consider(start + GRACE_MS);
+      consider(end);
+    } else if (r.status === "seated") {
+      consider(end);
+    } else if (r.status === "completed" && r.completedAt) {
+      consider(new Date(r.completedAt).getTime() + resetMs);
+    }
+  }
+  return Number.isFinite(next) ? new Date(next) : null;
+}
+
 export function hostView(store: StoreData, now: Date): HostView {
   const today = dateKey(now);
   const tableName = new Map(store.tables.map((t) => [t.id, t.name]));
@@ -680,12 +732,19 @@ export function hostView(store: StoreData, now: Date): HostView {
       endLabel: formatZonedTime(r.end),
       late: isLate(r, now),
       actions: allowedActions(r, now),
+      orderStatus: orderProgress(store, r.id),
+      orderId: nextKitchenOrder(store, r.id)?.id ?? null,
+      paymentStanding: billFor(store, r.id).standing,
     }));
 
   return {
     dateLabel: formatZonedDate(now.toISOString()),
     nowLabel: formatZonedTime(now.toISOString()),
-    floor: store.tables.map((table) => floorTable(store, table, now)),
+    floor: store.tables.map((table) => {
+      const base = floorTable(store, table, now);
+      const label = base.reservationId ? commerceLabel(store, base.reservationId) : undefined;
+      return label ? { ...base, commerceLabel: label } : base;
+    }),
     reservations,
   };
 }

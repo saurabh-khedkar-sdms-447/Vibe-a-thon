@@ -160,6 +160,102 @@ await check("Security: cross-site POST is rejected (403)", async () => {
   assert.equal(res.status, 403);
 });
 
+await check("Menu: pre-order totals, invalid dish, and payment retry do not double-charge", async () => {
+  const slots = (await call(`/api/slots?date=${tomorrow}&partySize=2`)).data.slots;
+  const start = (slots.find((s) => s.label === "13:00") ?? slots[1]).start;
+  const body = {
+    guestName: "Order Smoke", phone: "9876500088", partySize: 2, start, clientRequestId: "smoke-order",
+    lines: [{ itemId: "butter-chicken", quantity: 1 }, { itemId: "garlic-naan", quantity: 1 }],
+    payDeposit: true, depositMethod: "card",
+  };
+  const first = await call("/api/reservations", body);
+  assert.equal(first.status, 201);
+  assert.equal(first.data.bill.foodPaise, 57_000);
+  assert.equal(first.data.bill.paidPaise, 50_000);
+  assert.equal(first.data.bill.duePaise, 7_000);
+  assert.equal(first.data.bill.standing, "deposit");
+  assert.match(first.data.simulatedNote, /simulated/i);
+  assert.equal("phone" in first.data.reservation, false);
+  const ref = first.data.reservation.reference;
+
+  const replay = await call("/api/reservations", { ...body, lines: [{ itemId: "dal-tadka", quantity: 2 }] });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.data.bill.foodPaise, 57_000);
+  assert.equal(replay.data.bill.paidPaise, 50_000);
+
+  const bad = await call(`/api/table/${ref}/orders`, { lines: [{ itemId: "mango-season", quantity: 1 }], clientRequestId: "bad-mango" });
+  assert.equal(bad.status, 400);
+
+  const table = await call(`/api/table/${ref}`);
+  assert.equal(table.status, 200);
+  assert.equal(table.data.bill.duePaise, 7_000);
+  assert.equal("phone" in table.data, false);
+  const orderId = table.data.orders[0].id;
+
+  const skip = await call(`/api/host/orders/${orderId}`, { status: "served" });
+  assert.equal(skip.status, 409);
+  const prep = await call(`/api/host/orders/${orderId}`, { status: "preparing" });
+  assert.equal(prep.status, 200);
+  assert.equal(prep.data.order.status, "preparing");
+
+  const extra = await call(`/api/table/${ref}/orders`, { lines: [{ itemId: "masala-chai", quantity: 1 }], clientRequestId: "smoke-chai" });
+  assert.equal(extra.status, 201);
+  assert.equal(extra.data.table.bill.foodPaise, 65_000);
+  const extraAgain = await call(`/api/table/${ref}/orders`, { lines: [{ itemId: "gulab-jamun", quantity: 1 }], clientRequestId: "smoke-chai" });
+  assert.equal(extraAgain.status, 201);
+  assert.equal(extraAgain.data.table.bill.foodPaise, 65_000);
+
+  const pay = await call(`/api/table/${ref}/pay`, { method: "upi", clientRequestId: "smoke-pay" });
+  assert.equal(pay.status, 200);
+  assert.equal(pay.data.payment.amountPaise, 15_000);
+  assert.equal(pay.data.payment.settles, true);
+  assert.equal(pay.data.table.bill.duePaise, 0);
+  assert.equal(pay.data.table.bill.paidPaise, 65_000);
+  assert.match(pay.data.simulatedNote, /simulated/i);
+  const payAgain = await call(`/api/table/${ref}/pay`, { method: "card", clientRequestId: "smoke-pay" });
+  assert.equal(payAgain.status, 200);
+  assert.equal(payAgain.data.payment.method, "upi");
+  assert.equal(payAgain.data.payment.amountPaise, 15_000);
+  assert.equal(payAgain.data.table.bill.paidPaise, 65_000);
+  assert.equal((await call(`/api/table/${ref}/pay`, { method: "card", clientRequestId: "smoke-pay-2" })).status, 409);
+});
+
+await check("Live: GET /api/events streams a change within 1 s of a booking, without guest data", async () => {
+  const controller = new AbortController();
+  const res = await fetch(`${BASE}/api/events`, { signal: controller.signal });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /^text\/event-stream/);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const waitFor = async (pattern, ms) => {
+    const deadline = Date.now() + ms;
+    while (!pattern.test(buffer)) {
+      const left = deadline - Date.now();
+      assert.ok(left > 0, `no ${pattern} within ${ms} ms; got ${JSON.stringify(buffer)}`);
+      const chunk = await Promise.race([reader.read(), new Promise((r) => setTimeout(() => r({ timeout: true }), left))]);
+      if (chunk.timeout) continue;
+      assert.ok(!chunk.done, "stream ended early");
+      buffer += decoder.decode(chunk.value, { stream: true });
+    }
+  };
+  try {
+    await waitFor(/event: hello/, 2000);
+    buffer = "";
+    const { data: slots } = await call(`/api/slots?date=${tomorrow}&partySize=2`);
+    const started = Date.now();
+    const booked = await call("/api/reservations", {
+      guestName: "Live Check", phone: "9876500077", partySize: 2, start: slots.slots.at(-1).start,
+    });
+    assert.equal(booked.status, 201);
+    await waitFor(/event: change\ndata: .*"reason":"change"/, 1000);
+    assert.ok(Date.now() - started < 1000, `event took ${Date.now() - started} ms`);
+    assert.ok(!buffer.includes("Live Check") && !buffer.includes("9876500077"), "stream leaked guest data");
+  } finally {
+    controller.abort();
+  }
+});
+
 for (const [verdict, name, detail] of results) {
   console.log(`${verdict}  ${name}${detail ? `\n      ${detail}` : ""}`);
 }

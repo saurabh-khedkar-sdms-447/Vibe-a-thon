@@ -1,8 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { FloorLegend, FloorPlan } from "@/components/FloorPlan";
+import { LiveIndicator } from "@/components/LiveIndicator";
 import { LateBadge, ReservationBadge } from "@/components/ReservationBadge";
+import { SimulatedNote } from "@/components/SimulatedNote";
+import { Badge } from "@/components/ui/Badge";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -10,10 +13,12 @@ import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import { requestJson } from "@/lib/api-client";
+import { formatRupees } from "@/lib/bill";
+import { useLiveUpdates } from "@/lib/live-client";
+import { mergeHostView } from "@/lib/merge-view";
 import type { HostAction, HostReservation, HostView } from "@/lib/reservations";
-import type { Reservation } from "@/lib/types";
+import type { PaymentStanding, Reservation } from "@/lib/types";
 
-const REFRESH_MS = 20_000;
 const HIGHLIGHT_MS = 2_000;
 
 const ACTION_LABEL: Record<HostAction, string> = {
@@ -43,7 +48,8 @@ const GROUPS: Array<{ title: string; empty: string; match: (r: HostReservation) 
 ];
 
 export function HostDashboard({ initial }: { initial: HostView }) {
-  const [view, setView] = useState(initial);
+  const [view, setViewState] = useState(initial);
+  const setView = useCallback((next: HostView) => setViewState((previous) => mergeHostView(previous, next)), []);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -56,27 +62,44 @@ export function HostDashboard({ initial }: { initial: HostView }) {
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    const result = await requestJson<HostView>("/api/host");
-    setRefreshing(false);
-    if (result.ok) {
-      setView(result.data);
-      setRefreshError("");
-    } else {
-      setRefreshError(`Could not refresh the floor: ${result.error}. Showing the last known state.`);
-    }
-  }, []);
+  const inFlight = useRef(false);
+  const again = useRef(false);
 
-  useEffect(() => {
-    const timer = setInterval(() => void refresh(), REFRESH_MS);
-    return () => {
-      clearInterval(timer);
+  /** Fetches the floor; live updates arriving mid-fetch are folded into one follow-up fetch. */
+  const refresh = useCallback(
+    async (silent = false) => {
+      if (inFlight.current) {
+        again.current = true;
+        return;
+      }
+      inFlight.current = true;
+      if (!silent) setRefreshing(true);
+      do {
+        again.current = false;
+        const result = await requestJson<HostView>("/api/host");
+        if (result.ok) {
+          setView(result.data);
+          setRefreshError("");
+        } else {
+          setRefreshError(`Could not refresh the floor: ${result.error}. Showing the last known state.`);
+        }
+      } while (again.current);
+      inFlight.current = false;
+      if (!silent) setRefreshing(false);
+    },
+    [setView],
+  );
+
+  const liveStatus = useLiveUpdates(() => void refresh(true));
+
+  useEffect(
+    () => () => {
       if (highlightTimer.current) clearTimeout(highlightTimer.current);
-    };
-  }, [refresh]);
+    },
+    [],
+  );
 
-  function showReservation(reservationId: string) {
+  const showReservation = useCallback((reservationId: string) => {
     const row = document.getElementById(`reservation-${reservationId}`);
     if (!row) return;
     row.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -84,14 +107,14 @@ export function HostDashboard({ initial }: { initial: HostView }) {
     setHighlightId(reservationId);
     if (highlightTimer.current) clearTimeout(highlightTimer.current);
     highlightTimer.current = setTimeout(() => setHighlightId(null), HIGHLIGHT_MS);
-  }
+  }, []);
 
   async function runAction(reservation: HostReservation, action: HostAction) {
     if (pendingId) return;
     setPendingId(reservation.id);
     setError("");
     setNotice("");
-    const result = await requestJson<{ view: HostView }>(`/api/host/reservations/${reservation.id}`, {
+    const result = await requestJson<{ view: HostView; refundedPaise?: number }>(`/api/host/reservations/${reservation.id}`, {
       method: "POST",
       body: { action },
     });
@@ -103,16 +126,53 @@ export function HostDashboard({ initial }: { initial: HostView }) {
       return;
     }
     setView(result.data.view);
-    setNotice(`${reservation.reference} (${reservation.guestName}) ${ACTION_DONE[action]}.`);
+    const refunded = result.data.refundedPaise ?? 0;
+    setNotice(
+      refunded > 0
+        ? `${reservation.reference} (${reservation.guestName}) ${ACTION_DONE[action]}. Simulated refund ${formatRupees(refunded)}.`
+        : `${reservation.reference} (${reservation.guestName}) ${ACTION_DONE[action]}.`,
+    );
   }
 
-  function onAction(reservation: HostReservation, action: HostAction) {
+  const runActionRef = useRef(runAction);
+  useEffect(() => {
+    runActionRef.current = runAction;
+  });
+  const onAction = useCallback((reservation: HostReservation, action: HostAction) => {
     if (action === "cancel" || action === "no_show") {
       setConfirm({ reservation, action });
       return;
     }
-    void runAction(reservation, action);
+    void runActionRef.current(reservation, action);
+  }, []);
+
+  async function advanceOrder(row: HostReservation) {
+    if (!row.orderId || pendingId) return;
+    const status = row.orderStatus === "placed" ? "preparing" : "served";
+    setPendingId(row.orderId);
+    setError("");
+    setNotice("");
+    const result = await requestJson<{ view: HostView }>(`/api/host/orders/${row.orderId}`, {
+      method: "POST",
+      body: { status },
+    });
+    setPendingId(null);
+    if (!result.ok) {
+      setError(result.error);
+      void refresh();
+      return;
+    }
+    setView(result.data.view);
+    setNotice(`${row.guestName}'s order is ${status}.`);
   }
+
+  const advanceRef = useRef(advanceOrder);
+  useEffect(() => {
+    advanceRef.current = advanceOrder;
+  });
+  const onAdvance = useCallback((row: HostReservation) => {
+    void advanceRef.current(row);
+  }, []);
 
   async function addWalkIn(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -142,6 +202,9 @@ export function HostDashboard({ initial }: { initial: HostView }) {
     ...view.floor
       .filter((t) => t.status === "done")
       .map((t) => ({ id: t.reservationId ?? t.id, text: "Reset after the party left", where: t.name })),
+    ...view.reservations
+      .filter((r) => (r.status === "booked" || r.status === "seated") && r.orderStatus === "placed" && r.orderId)
+      .map((r) => ({ id: r.id, text: `${r.guestName}'s order is waiting`, where: r.tableName })),
   ];
 
   return (
@@ -150,13 +213,11 @@ export function HostDashboard({ initial }: { initial: HostView }) {
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold tracking-tight">Floor</h1>
-            <p className="mt-1 flex items-center gap-2 text-sm text-muted">
-              <span className="relative flex size-2" aria-hidden>
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-free/50 motion-reduce:hidden" />
-                <span className="relative inline-flex size-2 rounded-full bg-free" />
-              </span>
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+              <LiveIndicator status={liveStatus} />
               {view.dateLabel} · updated {view.nowLabel}
             </p>
+            <SimulatedNote />
           </div>
           <Button
             variant="secondary"
@@ -274,6 +335,7 @@ export function HostDashboard({ initial }: { initial: HostView }) {
                         highlighted={highlightId === row.id}
                         pending={pendingId}
                         onAction={onAction}
+                        onAdvance={onAdvance}
                       />
                     ))}
                   </ul>
@@ -295,8 +357,8 @@ export function HostDashboard({ initial }: { initial: HostView }) {
               <span className="font-medium text-ink">{confirm.reservation.guestName}</span> ({confirm.reservation.reference}),{" "}
               {confirm.reservation.partySize} guests at {confirm.reservation.startLabel} on {confirm.reservation.tableName}.{" "}
               {confirm.action === "no_show"
-                ? "The booking will be recorded as a no-show and the table released."
-                : "The booking will be cancelled and the table released."}
+                ? "The booking will be recorded as a no-show and the table released. Any simulated payment already taken is refunded."
+                : "The booking will be cancelled and the table released. Any simulated payment already taken is refunded."}
             </p>
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="secondary" onClick={() => setConfirm(null)}>
@@ -317,18 +379,39 @@ export function HostDashboard({ initial }: { initial: HostView }) {
   );
 }
 
-function ReservationRow({
+const PAY_TONE: Record<PaymentStanding, "free" | "late" | "done"> = {
+  paid: "free",
+  deposit: "late",
+  unpaid: "done",
+};
+
+const ORDER_WORD = { placed: "Placed", preparing: "Preparing", served: "Served" };
+
+const ReservationRow = memo(function ReservationRow({
   row,
   highlighted,
   pending,
   onAction,
+  onAdvance,
 }: {
   row: HostReservation;
   highlighted: boolean;
   pending: string | null;
   onAction: (row: HostReservation, action: HostAction) => void;
+  onAdvance: (row: HostReservation) => void;
 }) {
   const finished = row.status !== "booked" && row.status !== "seated";
+  const showPay = row.orderStatus !== null || row.paymentStanding !== "unpaid";
+  const commerce = () => (
+    <>
+      {row.orderStatus ? <Badge tone="seated">{ORDER_WORD[row.orderStatus]}</Badge> : null}
+      {showPay ? (
+        <Badge tone={PAY_TONE[row.paymentStanding]}>
+          {row.paymentStanding === "unpaid" ? "Unpaid" : row.paymentStanding === "deposit" ? "Deposit" : "Paid"}
+        </Badge>
+      ) : null}
+    </>
+  );
   return (
     <li
       id={`reservation-${row.id}`}
@@ -354,9 +437,10 @@ function ReservationRow({
         </p>
       </div>
       <div className="flex flex-col items-end gap-1 sm:hidden">
-        <span className="flex gap-1">
+        <span className="flex flex-wrap justify-end gap-1">
           <ReservationBadge status={row.status} />
           {row.late ? <LateBadge /> : null}
+          {commerce()}
         </span>
         <span className="text-xs text-muted">
           {row.partySize} {row.partySize === 1 ? "guest" : "guests"} · <span className="font-semibold text-ink">{row.tableName}</span>
@@ -368,9 +452,10 @@ function ReservationRow({
         <span className="sr-only">guests</span>
       </div>
       <div className="hidden text-sm font-semibold sm:block">{row.tableName}</div>
-      <div className="hidden gap-1 sm:flex">
+      <div className="hidden flex-wrap gap-1 sm:flex">
         <ReservationBadge status={row.status} />
         {row.late ? <LateBadge /> : null}
+        {commerce()}
       </div>
       <div className="col-span-3 flex flex-wrap justify-end gap-1.5 empty:hidden sm:col-span-1">
         {row.actions.map((action) => (
@@ -385,7 +470,22 @@ function ReservationRow({
             {pending === row.id ? "…" : ACTION_LABEL[action]}
           </Button>
         ))}
+        {row.orderId && (row.status === "booked" || row.status === "seated") ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={pending !== null}
+            onClick={() => onAdvance(row)}
+            aria-label={
+              row.orderStatus === "placed"
+                ? `Start preparing the order for ${row.guestName}`
+                : `Mark the order served for ${row.guestName}`
+            }
+          >
+            {pending === row.orderId ? "…" : row.orderStatus === "placed" ? "Preparing" : "Served"}
+          </Button>
+        ) : null}
       </div>
     </li>
   );
-}
+});

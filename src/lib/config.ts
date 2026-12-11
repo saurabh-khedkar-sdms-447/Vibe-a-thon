@@ -9,6 +9,8 @@ export const RESTAURANT_CONFIG = {
   slotIntervalMinutes: 15,
   bookingHorizonDays: 30,
   tableResetMinutes: 10,
+  /** Optional booking deposit, in paise. Applied to the bill. Assumption: ₹500. Simulated only. */
+  depositPaise: 50_000,
 } as const;
 
 export type RestaurantConfig = typeof RESTAURANT_CONFIG;

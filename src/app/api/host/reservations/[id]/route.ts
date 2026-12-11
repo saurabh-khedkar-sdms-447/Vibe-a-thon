@@ -22,7 +22,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!result.ok) {
       return failureResponse(result);
     }
-    return Response.json({ reservation: result.value, view: hostView(result.store, now) });
+    return Response.json({
+      reservation: result.value,
+      view: hostView(result.store, now),
+      refundedPaise: result.value.refundedPaise ?? 0,
+    });
   } catch (error) {
     return serverError("POST /api/host/reservations/[id] failed", error);
   }

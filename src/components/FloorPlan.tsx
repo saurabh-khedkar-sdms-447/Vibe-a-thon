@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { TABLE_STATUS_LABEL } from "@/components/ReservationBadge";
 import { FLOOR_ZONES } from "@/lib/config";
 import type { FloorTable } from "@/lib/reservations";
@@ -39,16 +40,16 @@ function Chairs({ count, filled, tone }: { count: number; filled: number; tone: 
   );
 }
 
-function PlanTable({ table, onSelect }: { table: FloorTable; onSelect: (reservationId: string) => void }) {
+const PlanTable = memo(function PlanTable({ table, onSelect }: { table: FloorTable; onSelect: (reservationId: string) => void }) {
   const style = STATUS_STYLE[table.status];
-  const label = `${table.name}, ${table.capacity} seats, ${TABLE_STATUS_LABEL[table.status]}${table.late ? ", guest is late" : ""}. ${table.detail}.`;
+  const label = `${table.name}, ${table.capacity} seats, ${TABLE_STATUS_LABEL[table.status]}${table.late ? ", guest is late" : ""}. ${table.detail}${table.commerceLabel ? `. ${table.commerceLabel}` : ""}.`;
   const topSeats = Math.ceil(table.capacity / 2);
   const party = table.status === "seated" || table.status === "reserved" ? (table.partySize ?? 0) : 0;
   const body = (
     <>
       <Chairs count={topSeats} filled={Math.min(party, topSeats)} tone={style.chair} />
       <div
-        className={`relative flex h-[4.5rem] flex-col justify-between rounded-md border px-2 py-1.5 text-left transition-colors duration-300 ease-standard ${style.top} ${
+        className={`relative flex h-[5.4rem] flex-col justify-between rounded-md border px-2 py-1.5 text-left transition-colors duration-300 ease-standard ${style.top} ${
           table.late ? "ring-2 ring-late ring-offset-1 ring-offset-surface" : ""
         }`}
       >
@@ -61,6 +62,7 @@ function PlanTable({ table, onSelect }: { table: FloorTable; onSelect: (reservat
         <div className="min-w-0 text-[11px] leading-tight">
           <p className="truncate font-medium text-ink tabular-nums">{table.timeLabel ?? `${table.capacity} seats`}</p>
           {table.guestName ? <p className="truncate text-muted">{table.guestName}</p> : null}
+          {table.commerceLabel ? <p className="truncate font-medium text-ink">{table.commerceLabel}</p> : null}
         </div>
       </div>
       <Chairs count={table.capacity - topSeats} filled={Math.max(0, party - topSeats)} tone={style.chair} />
@@ -86,9 +88,9 @@ function PlanTable({ table, onSelect }: { table: FloorTable; onSelect: (reservat
       )}
     </li>
   );
-}
+});
 
-export function FloorPlan({ floor, onSelect }: { floor: FloorTable[]; onSelect: (reservationId: string) => void }) {
+export const FloorPlan = memo(function FloorPlan({ floor, onSelect }: { floor: FloorTable[]; onSelect: (reservationId: string) => void }) {
   const byId = new Map(floor.map((table) => [table.id, table]));
   const placed = new Set(FLOOR_ZONES.flatMap((zone) => zone.tableIds));
   const zones = [
@@ -131,7 +133,7 @@ export function FloorPlan({ floor, onSelect }: { floor: FloorTable[]; onSelect: 
       ))}
     </div>
   );
-}
+});
 
 export function FloorLegend({ floor }: { floor: FloorTable[] }) {
   const statuses: DerivedTableStatus[] = ["free", "reserved", "seated", "done"];

@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     if (!result.ok) {
       return failureResponse(result);
     }
-    return Response.json({ reservation: result.value });
+    return Response.json({ reservation: result.value, refundedPaise: result.value.refundedPaise ?? 0 });
   } catch (error) {
     return serverError("POST /api/reservations/cancel failed", error);
   }

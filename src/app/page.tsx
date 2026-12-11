@@ -23,6 +23,7 @@ async function GuestBooking() {
       initialPartySize={DEFAULT_PARTY}
       initialSlots={slots.ok ? slots.value : []}
       initialError={slots.ok ? undefined : slots.error}
+      menu={store.menu ?? []}
     />
   );
 }

@@ -1,12 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { LiveIndicator } from "@/components/LiveIndicator";
 import { ReservationBadge } from "@/components/ReservationBadge";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { requestJson } from "@/lib/api-client";
+import { formatRupees } from "@/lib/bill";
+import { SimulatedNote } from "@/components/SimulatedNote";
+import { useLiveUpdates } from "@/lib/live-client";
 import type { GuestReservation } from "@/lib/reservations";
 
 export function ManageBooking() {
@@ -17,6 +21,32 @@ export function ManageBooking() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  /** Reference and phone of the booking on screen; live updates re-check it with the same lookup. */
+  const lookupKey = useRef<{ reference: string; phone: string } | null>(null);
+  const checking = useRef(false);
+  const foundRef = useRef(found);
+  useEffect(() => {
+    foundRef.current = found;
+  });
+
+  async function recheck() {
+    const key = lookupKey.current;
+    if (!key || checking.current) return;
+    checking.current = true;
+    const result = await requestJson<{ reservation: GuestReservation }>("/api/reservations/lookup", {
+      method: "POST",
+      body: key,
+    });
+    checking.current = false;
+    if (!result.ok || lookupKey.current !== key) return;
+    const next = result.data.reservation;
+    const current = foundRef.current;
+    if (!current || JSON.stringify(current) === JSON.stringify(next)) return;
+    if (current.status !== next.status) setNotice(`Booking ${next.reference} was updated.`);
+    setFound(next);
+  }
+
+  const liveStatus = useLiveUpdates(() => void recheck(), found !== null);
 
   async function lookUp(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -24,6 +54,7 @@ export function ManageBooking() {
     setError("");
     setNotice("");
     setFound(null);
+    lookupKey.current = null;
     if (!reference.trim() || !phone.trim()) {
       setError("Enter both the reference and the phone number used to book.");
       return;
@@ -38,13 +69,14 @@ export function ManageBooking() {
       setError(result.error);
       return;
     }
+    lookupKey.current = { reference, phone };
     setFound(result.data.reservation);
   }
 
   async function cancel() {
     if (busy) return;
     setBusy(true);
-    const result = await requestJson<{ reservation: GuestReservation }>("/api/reservations/cancel", {
+    const result = await requestJson<{ reservation: GuestReservation; refundedPaise: number }>("/api/reservations/cancel", {
       method: "POST",
       body: { reference, phone },
     });
@@ -55,7 +87,12 @@ export function ManageBooking() {
       return;
     }
     setFound(result.data.reservation);
-    setNotice(`Booking ${result.data.reservation.reference} is cancelled.`);
+    const refunded = result.data.refundedPaise ?? 0;
+    setNotice(
+      refunded > 0
+        ? `Booking ${result.data.reservation.reference} is cancelled. ${formatRupees(refunded)} will be refunded.`
+        : `Booking ${result.data.reservation.reference} is cancelled.`,
+    );
   }
 
   return (
@@ -88,7 +125,10 @@ export function ManageBooking() {
         <div className="flex animate-enter flex-col gap-3 rounded-md border border-line bg-surface p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono font-semibold tracking-wider">{found.reference}</span>
-            <ReservationBadge status={found.status} />
+            <span className="flex items-center gap-2">
+              <LiveIndicator status={liveStatus} />
+              <ReservationBadge status={found.status} />
+            </span>
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted">When</dt>
@@ -109,7 +149,8 @@ export function ManageBooking() {
       ) : null}
       <Modal open={confirmOpen} title="Cancel this booking?" onClose={() => setConfirmOpen(false)}>
         <p className="mb-5 text-sm text-muted">
-          {found ? `Booking ${found.reference} for ${found.whenLabel} will be cancelled and the table released. This cannot be undone.` : null}
+          {found ? `Booking ${found.reference} for ${found.whenLabel} will be cancelled and the table released. Any simulated payment already taken is refunded. This cannot be undone.` : null}
+          <SimulatedNote />
         </p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={() => setConfirmOpen(false)}>

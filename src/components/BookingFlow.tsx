@@ -1,16 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
+import { MenuPicker } from "@/components/MenuPicker";
+import { SimulatedNote } from "@/components/SimulatedNote";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { newRequestId, requestJson } from "@/lib/api-client";
+import { formatRupees } from "@/lib/bill";
+import { useLiveUpdates } from "@/lib/live-client";
 import { RESTAURANT_CONFIG } from "@/lib/config";
 import { isValidPhone } from "@/lib/phone";
 import type { GuestReservation, Slot } from "@/lib/reservations";
 import { formatZoned } from "@/lib/time";
+import type { Bill } from "@/lib/bill";
+import type { MenuItem } from "@/lib/types";
 
 const EVENING_FROM = "17:00";
 
@@ -22,6 +29,7 @@ type Props = {
   initialPartySize: number;
   initialSlots: Slot[];
   initialError?: string;
+  menu: MenuItem[];
 };
 
 type SlotsState =
@@ -43,7 +51,10 @@ export function BookingFlow(props: Props) {
   const [fieldErrors, setFieldErrors] = useState<{ name?: string; phone?: string; slot?: string }>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
-  const [confirmed, setConfirmed] = useState<GuestReservation | null>(null);
+  const [confirmed, setConfirmed] = useState<{ reservation: GuestReservation; bill: Bill; simulatedNote: string } | null>(null);
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [payDeposit, setPayDeposit] = useState(false);
+  const [depositMethod, setDepositMethod] = useState<"card" | "upi">("card");
   const requestId = useRef<string | null>(null);
   const slotsRequest = useRef(0);
 
@@ -63,6 +74,26 @@ export function BookingFlow(props: Props) {
         : { kind: "error", message: result.error, retryable: result.status === 0 || result.status >= 500 },
     );
   }
+
+  /** Live refresh: no skeleton, ignored if the guest changed date or party meanwhile, keeps the pick if still free. */
+  async function refreshSlots() {
+    if (!date || slots.kind !== "ready") return;
+    const ticket = slotsRequest.current;
+    const result = await requestJson<{ slots: Slot[] }>(
+      `/api/slots?date=${encodeURIComponent(date)}&partySize=${partySize}`,
+    );
+    if (!result.ok || ticket !== slotsRequest.current) return;
+    const next = result.data.slots;
+    setSlots((current) =>
+      current.kind === "ready" && JSON.stringify(current.slots) === JSON.stringify(next) ? current : { kind: "ready", slots: next },
+    );
+    if (selected && !next.some((slot) => slot.start === selected)) {
+      setSelected(null);
+      setFieldErrors((current) => ({ ...current, slot: "That time was just taken. Pick another time." }));
+    }
+  }
+
+  useLiveUpdates(() => void refreshSlots(), confirmed === null);
 
   function clearFieldError(field: keyof typeof fieldErrors) {
     setFieldErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
@@ -90,7 +121,7 @@ export function BookingFlow(props: Props) {
       return;
     }
     const errors: typeof fieldErrors = {};
-    if (!selected) errors.slot = "Pick a time.";
+    if (!selected) errors.slot = fieldErrors.slot || "Pick a time.";
     if (guestName.trim().length < 2) errors.name = "Enter at least 2 characters.";
     if (!isValidPhone(phone)) errors.phone = "Enter a 10-digit mobile number starting with 6–9.";
     setFieldErrors(errors);
@@ -101,9 +132,12 @@ export function BookingFlow(props: Props) {
 
     requestId.current ??= newRequestId();
     setSubmitting(true);
-    const result = await requestJson<{ reservation: GuestReservation }>("/api/reservations", {
+    const lines = Object.entries(quantities)
+      .filter(([, quantity]) => quantity > 0)
+      .map(([itemId, quantity]) => ({ itemId, quantity }));
+    const result = await requestJson<{ reservation: GuestReservation; bill: Bill; simulatedNote: string }>("/api/reservations", {
       method: "POST",
-      body: { guestName, phone, partySize, start: selected, clientRequestId: requestId.current },
+      body: { guestName, phone, partySize, start: selected, clientRequestId: requestId.current, lines, payDeposit, depositMethod },
     });
     setSubmitting(false);
 
@@ -116,13 +150,15 @@ export function BookingFlow(props: Props) {
       return;
     }
     requestId.current = null;
-    setConfirmed(result.data.reservation);
+    setConfirmed(result.data);
   }
 
   function startOver() {
     setConfirmed(null);
     setGuestName("");
     setPhone("");
+    setQuantities({});
+    setPayDeposit(false);
     setFieldErrors({});
     void loadSlots(date, partySize);
   }
@@ -153,20 +189,33 @@ export function BookingFlow(props: Props) {
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-muted">Reference</p>
             <p className="mt-1 font-mono text-3xl font-semibold tracking-[0.12em]" data-testid="booking-reference">
-              {confirmed.reference}
+              {confirmed.reservation.reference}
             </p>
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm sm:border-l sm:border-line sm:pl-6">
             <dt className="text-muted">When</dt>
-            <dd className="font-medium">{confirmed.whenLabel}</dd>
+            <dd className="font-medium">{confirmed.reservation.whenLabel}</dd>
             <dt className="text-muted">Guests</dt>
-            <dd className="font-medium">{confirmed.partySize}</dd>
+            <dd className="font-medium">{confirmed.reservation.partySize}</dd>
             <dt className="text-muted">Name</dt>
-            <dd className="font-medium">{confirmed.guestName}</dd>
+            <dd className="font-medium">{confirmed.reservation.guestName}</dd>
+            <dt className="text-muted">Food</dt>
+            <dd className="font-medium tabular-nums">{formatRupees(confirmed.bill.foodPaise)}</dd>
+            <dt className="text-muted">Due</dt>
+            <dd className="font-medium tabular-nums">{formatRupees(confirmed.bill.duePaise)}</dd>
           </dl>
         </div>
+        <div className="flex flex-col gap-2 border-t border-line px-5 py-4 sm:px-6">
+          <SimulatedNote note={confirmed.simulatedNote} />
+          <Link
+            href={`/t/${confirmed.reservation.reference}`}
+            className="text-sm font-medium text-accent underline-offset-2 hover:underline"
+          >
+            Order and pay at the table
+          </Link>
+        </div>
         <div className="flex flex-col gap-3 border-t border-line bg-surface-muted px-5 py-4 text-sm text-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p>Keep this reference. With your phone number it lets you find or cancel the booking.</p>
+          <p>Keep this reference. With your phone number it lets you find or cancel the booking. The table link is what a QR code opens.</p>
           <Button variant="secondary" onClick={startOver}>
             Book another table
           </Button>
@@ -314,6 +363,56 @@ export function BookingFlow(props: Props) {
           />
         </div>
       </Step>
+
+      {props.menu.length > 0 ? (
+        <Step number={4} title="Pre-order" aside="Optional">
+          <div className="flex flex-col gap-4">
+            <MenuPicker
+              menu={props.menu}
+              quantities={quantities}
+              onChange={(itemId, quantity) => setQuantities((current) => ({ ...current, [itemId]: quantity }))}
+            />
+            <p className="text-sm text-muted">
+              Estimate{" "}
+              <span className="font-medium text-ink tabular-nums">
+                {formatRupees(
+                  props.menu.reduce((sum, item) => sum + item.pricePaise * (quantities[item.id] ?? 0), 0),
+                )}
+              </span>
+              . The bill is calculated on the server.
+            </p>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={payDeposit}
+                onChange={(event) => setPayDeposit(event.target.checked)}
+              />
+              <span>
+                Pay a {formatRupees(RESTAURANT_CONFIG.depositPaise)} deposit
+                <SimulatedNote />
+              </span>
+            </label>
+            {payDeposit ? (
+              <fieldset className="flex gap-4 text-sm">
+                <legend className="sr-only">Simulated deposit method</legend>
+                {(["card", "upi"] as const).map((method) => (
+                  <label key={method} className="inline-flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="depositMethod"
+                      value={method}
+                      checked={depositMethod === method}
+                      onChange={() => setDepositMethod(method)}
+                    />
+                    {method === "card" ? "Card" : "UPI"}
+                  </label>
+                ))}
+              </fieldset>
+            ) : null}
+          </div>
+        </Step>
+      ) : null}
 
       <div className="flex flex-col gap-3 bg-surface-muted px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <p className="text-sm text-muted" aria-live="polite">

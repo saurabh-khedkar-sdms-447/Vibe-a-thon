@@ -68,3 +68,47 @@ Click through every flow end to end, including the edge cases. Fix bugs, then ru
 ```
 Finalise README.md: problem understanding, approach, assumptions, features, how to run, how AI was used, future scope. Add a 2-minute demo script (guest books, staff seats, walk-in, no-show). Make sure PROMPTS.md has every prompt used. Commit and push.
 ```
+
+### 8. Move storage to SQLite with transactions
+- Time: 2026-12-11 ~17:16 IST
+- Prompt:
+
+```
+Replace data/store.json with SQLite (use Node's built-in node:sqlite or better-sqlite3, one dependency at most). Keep all rules in src/lib/reservations.ts and keep the public function signatures. Make booking and seating atomic with transactions plus a unique-conflict check, so two simultaneous bookings for the last table give one win and the rest 409. Add migration and seed on first run, and update reset-data. Run lint, build and all existing tests; they must still pass. Done when tests pass and the app behaves the same.
+```
+
+- Follow-up (plan approval): selected "Yes, build it as planned (Recommended)" — node:sqlite, same readStore()/transact(), transaction + overlap trigger + unique indexes, import old store.json if present, otherwise seed.
+
+### 9. Live updates over SSE
+- Time: 2026-12-11 ~17:23 IST
+- Prompt:
+
+```
+Add live updates: an SSE endpoint that broadcasts on every reservation or order change. The host floor and the guest booking-status page subscribe, fall back to 5s polling if SSE drops, reconnect automatically, and show a small "Live" indicator. Time-based changes (grace expiry, done to free) also update without a refresh. Don't re-render the whole page; update only what changed. Done when a booking made in one browser tab appears on the host floor in another within 1 second.
+```
+
+- Follow-up (plan approval): selected "Yes, and also refresh the guest's time-slot list live" — reservation changes only (no orders exist), guest status = the "Find booking" card, single server process.
+
+### 10. Live updates over SSE (repeated)
+- Time: 2026-12-11 ~17:30 IST
+- Prompt:
+
+```
+Add live updates: an SSE endpoint that broadcasts on every reservation or order change. The host floor and the guest booking-status page subscribe, fall back to 5s polling if SSE drops, reconnect automatically, and show a small "Live" indicator. Time-based changes (grace expiry, done to free) also update without a refresh. Don't re-render the whole page; update only what changed. Done when a booking made in one browser tab appears on the host floor in another within 1 second.
+```
+
+### 11. Menu, orders, and simulated payments
+- Time: 2026-12-11 ~17:35 IST
+- Prompt:
+
+```
+Add a menu (about 15 seeded items with categories, prices, veg/non-veg, availability) and orders. Flow: (1) guest can optionally pre-order during booking; (2) a guest at the table opens /t/<reference> (the QR target) to order more and see the bill; (3) simulated online checkout (card, UPI, pay at table) in src/lib/payments.ts, with a deposit option at booking; (4) the host sees each table's order status (placed, preparing, served) and payment status (unpaid, deposit, paid) on the floor, with one-tap status changes. Orders and payments are idempotent (no double charge on retry), totals computed server-side only, and the money uses integer paise. State clearly in the UI and README that payment is simulated. Add tests for totals, idempotency and invalid orders. Done when a guest can book, pre-order, pay and be seated, and the host sees it all without typing anything.
+```
+
+### 12. Full journey check, README, commit and push
+- Time: 2026-12-11 ~17:48 IST
+- Prompt:
+
+```
+Run lint, build and all tests, and click through the whole journey: book, pre-order, pay deposit, seat, order at table, pay, complete, plus conflict, walk-in, no-show and cancel/refund. Fix bugs. Update README.md (new assumptions, architecture, simulated payment note, demo script) and make sure PROMPTS.md has every prompt. Commit and push.
+```

@@ -1,5 +1,5 @@
 import { asInt, asString, failureResponse, readJsonBody, serverError } from "@/lib/http";
-import { createBooking, toGuestView } from "@/lib/reservations";
+import { bookWithExtras, guestBill, parseLines } from "@/lib/orders";
 import { transact } from "@/lib/store";
 
 export async function POST(request: Request) {
@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   try {
     const now = new Date();
     const result = await transact((store) =>
-      createBooking(
+      bookWithExtras(
         store,
         {
           guestName: asString(body.guestName),
@@ -19,6 +19,9 @@ export async function POST(request: Request) {
           partySize: asInt(body.partySize),
           start: asString(body.start),
           clientRequestId: asString(body.clientRequestId) || undefined,
+          lines: parseLines(body.lines),
+          payDeposit: body.payDeposit === true,
+          depositMethod: asString(body.depositMethod) || "card",
         },
         now,
       ),
@@ -27,8 +30,9 @@ export async function POST(request: Request) {
       return failureResponse(result);
     }
     const { reservation, duplicate } = result.value;
+    const view = guestBill(reservation, result.store, now);
     return Response.json(
-      { reservation: toGuestView(reservation, now), duplicate },
+      { reservation: view.reservation, bill: view.bill, simulatedNote: view.simulatedNote, duplicate },
       { status: duplicate ? 200 : 201 },
     );
   } catch (error) {

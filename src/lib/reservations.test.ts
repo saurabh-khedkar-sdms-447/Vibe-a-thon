@@ -11,6 +11,7 @@ import {
   listAvailableSlots,
   lookupGuestReservation,
   nextFreeTable,
+  nextTimeChange,
   type BookingInput,
 } from "./reservations";
 import { zonedTime } from "./time";
@@ -248,6 +249,18 @@ describe("host actions", () => {
     assert.equal(result.ok, false);
   });
 
+  it("completing before the booked start still leaves the end after the start", () => {
+    const booked = book(emptyStore(), { start: at("14:15").toISOString() });
+    const seated = applyHostAction(booked.store, booked.value.reservation.id, "seat", at("14:00"));
+    assert.ok(seated.ok);
+    if (!seated.ok) return;
+    const done = applyHostAction(seated.store, booked.value.reservation.id, "complete", at("14:05"));
+    assert.ok(done.ok);
+    if (!done.ok) return;
+    assert.equal(done.value.status, "completed");
+    assert.ok(new Date(done.value.end) > new Date(done.value.start));
+  });
+
   it("seats a late arrival without extending the turn", () => {
     const booked = book(emptyStore(), { start: at("14:00").toISOString() }, at("13:00"));
     const seated = applyHostAction(booked.store, booked.value.reservation.id, "seat", at("14:20"));
@@ -404,5 +417,36 @@ describe("walk-ins and the floor", () => {
     assert.ok(seated.ok);
     if (!seated.ok) return;
     assert.equal(floorTable(seated.store, table, at("14:25")).status, "seated");
+  });
+});
+
+describe("time-based changes", () => {
+  it("returns the next grace, start or end boundary of a booking", () => {
+    const booked = book(emptyStore(), { start: at("19:00").toISOString() });
+    assert.equal(nextTimeChange(booked.store, NOW)?.toISOString(), at("18:45").toISOString());
+    assert.equal(nextTimeChange(booked.store, at("18:45"))?.toISOString(), at("19:00").toISOString());
+    assert.equal(nextTimeChange(booked.store, at("19:00"))?.toISOString(), at("19:15").toISOString());
+    assert.equal(nextTimeChange(booked.store, at("19:15"))?.toISOString(), at("20:30").toISOString());
+    assert.equal(nextTimeChange(booked.store, at("20:30")), null);
+  });
+
+  it("a done table turns free after the reset time", () => {
+    const walkIn = addWalkIn(emptyStore(), { partySize: 2, guestName: "Ravi" }, NOW);
+    assert.ok(walkIn.ok);
+    if (!walkIn.ok) return;
+    const done = applyHostAction(walkIn.store, walkIn.value.reservation.id, "complete", at("14:30"));
+    assert.ok(done.ok);
+    if (!done.ok) return;
+    assert.equal(nextTimeChange(done.store, at("14:30"))?.toISOString(), at("14:40").toISOString());
+    assert.equal(floorTable(done.store, done.store.tables[0], at("14:39")).status, "done");
+    assert.equal(floorTable(done.store, done.store.tables[0], at("14:40")).status, "free");
+  });
+
+  it("cancelled and no-show bookings never schedule a change", () => {
+    const booked = book(emptyStore(), { start: at("19:00").toISOString() });
+    const cancelled = applyHostAction(booked.store, booked.value.reservation.id, "cancel", NOW);
+    assert.ok(cancelled.ok);
+    if (!cancelled.ok) return;
+    assert.equal(nextTimeChange(cancelled.store, NOW), null);
   });
 });
