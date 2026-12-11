@@ -10,12 +10,11 @@ import { readStore } from "@/lib/store";
 const DEFAULT_PARTY = 2;
 
 async function GuestBooking({
-  date,
-  partySize,
+  searchParams,
 }: {
-  date?: string | string[];
-  partySize?: string | string[];
+  searchParams: Promise<{ date?: string | string[]; partySize?: string | string[] }>;
 }) {
+  const { date, partySize } = await searchParams;
   await connection();
   const store = await readStore();
   const now = new Date();
@@ -46,13 +45,12 @@ function BookingSkeleton() {
   );
 }
 
-export default async function ReservePage({
+export default function ReservePage({
   searchParams,
 }: {
   searchParams: Promise<{ date?: string | string[]; partySize?: string | string[] }>;
 }) {
   const cfg = RESTAURANT_CONFIG;
-  const params = await searchParams;
   return (
     <div className="flex flex-col gap-8">
       <div className="max-w-2xl">
@@ -64,7 +62,7 @@ export default async function ReservePage({
       </div>
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <Suspense fallback={<BookingSkeleton />}>
-          <GuestBooking date={params.date} partySize={params.partySize} />
+          <GuestBooking searchParams={searchParams} />
         </Suspense>
         <aside className="flex flex-col gap-8 lg:sticky lg:top-20">
           <section aria-labelledby="info-heading" className="border-t border-line pt-6 lg:border-t-0 lg:pt-0">
