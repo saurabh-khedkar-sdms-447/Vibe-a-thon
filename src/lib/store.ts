@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { publish } from "./live-bus";
+import { seedStaff } from "./auth-seed";
 import { MENU_ITEMS } from "./menu";
 import type { Outcome } from "./reservations";
 import { createSeedData } from "./seed";
@@ -133,6 +134,27 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE payments_v4 RENAME TO payments;
   CREATE INDEX payments_reservation ON payments (reservation_id);
   `,
+  `
+  CREATE TABLE staff (
+    username TEXT PRIMARY KEY,
+    role TEXT NOT NULL CHECK (role IN ('host', 'manager')),
+    password_hash TEXT NOT NULL
+  );
+  CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,
+    username TEXT NOT NULL REFERENCES staff(username),
+    role TEXT NOT NULL CHECK (role IN ('host', 'manager')),
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE login_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    attempted_at TEXT NOT NULL,
+    ok INTEGER NOT NULL CHECK (ok IN (0, 1))
+  );
+  CREATE INDEX login_attempts_user ON login_attempts (username, attempted_at);
+  `,
 ];
 
 const CONFLICT_MESSAGE = "That time was just taken. Pick another time.";
@@ -226,6 +248,7 @@ function ensureMenu(connection: DatabaseSync): void {
 function ensureData(connection: DatabaseSync): void {
   if (hasTables(connection)) {
     ensureMenu(connection);
+    ensureStaff(connection);
     return;
   }
   const importing = existsSync(LEGACY_FILE);
@@ -245,6 +268,13 @@ function ensureData(connection: DatabaseSync): void {
     renameSync(LEGACY_FILE, `${LEGACY_FILE}.migrated`);
   }
   ensureMenu(connection);
+  ensureStaff(connection);
+}
+
+function ensureStaff(connection: DatabaseSync): void {
+  const count = Number(connection.prepare("SELECT COUNT(*) AS n FROM staff").get()?.n ?? 0);
+  if (count > 0) return;
+  seedStaff(connection);
 }
 
 function upsertStatement(connection: DatabaseSync) {
@@ -352,6 +382,18 @@ function load(connection: DatabaseSync): StoreData {
   return { tables, reservations, menu, orders, payments };
 }
 
+function writeMenu(connection: DatabaseSync, before: readonly MenuItem[], after: readonly MenuItem[]): boolean {
+  const previous = new Map(before.map((item) => [item.id, JSON.stringify(item)]));
+  const update = connection.prepare("UPDATE menu_items SET price_paise = ?, available = ? WHERE id = ?");
+  let wrote = false;
+  for (const item of after) {
+    if (previous.get(item.id) === JSON.stringify(item)) continue;
+    update.run(item.pricePaise, item.available ? 1 : 0, item.id);
+    wrote = true;
+  }
+  return wrote;
+}
+
 function writeOrders(connection: DatabaseSync, before: readonly Order[], after: readonly Order[]): boolean {
   const previous = new Map(before.map((order) => [order.id, JSON.stringify(order)]));
   const upsert = connection.prepare(
@@ -406,6 +448,12 @@ export function dataVersion(): number {
   return Number(db().prepare("PRAGMA data_version").get()?.data_version ?? 0);
 }
 
+export function staffDb(): DatabaseSync {
+  const connection = db();
+  ensureData(connection);
+  return connection;
+}
+
 export async function readStore(): Promise<StoreData> {
   const connection = db();
   ensureData(connection);
@@ -435,6 +483,7 @@ export async function transact<T>(work: (current: StoreData) => Outcome<T>): Pro
         }
         if (outcome.store.orders && writeOrders(connection, current.orders ?? [], outcome.store.orders)) wrote = true;
         if (outcome.store.payments && writePayments(connection, current.payments ?? [], outcome.store.payments)) wrote = true;
+        if (outcome.store.menu && writeMenu(connection, current.menu ?? [], outcome.store.menu)) wrote = true;
       }
       return outcome;
     });

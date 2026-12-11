@@ -1,5 +1,9 @@
 export const RESTAURANT_CONFIG = {
   name: "Saffron Table",
+  tagline: "A neighbourhood kitchen for long lunches and late tables.",
+  address: "14 Residency Lane",
+  city: "Bengaluru",
+  neighbourhood: "A quiet lane off the market road, with window seats and a small private room.",
   timezone: "Asia/Kolkata",
   openTime: "11:00",
   lastSeatingTime: "21:00",

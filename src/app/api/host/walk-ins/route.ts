@@ -1,8 +1,11 @@
+import { isStaff, requireStaff } from "@/lib/auth-core";
 import { asInt, asString, failureResponse, readJsonBody, serverError } from "@/lib/http";
 import { addWalkIn, hostView } from "@/lib/reservations";
 import { transact } from "@/lib/store";
 
 export async function POST(request: Request) {
+  const staff = requireStaff(request);
+  if (!isStaff(staff)) return staff;
   const parsed = await readJsonBody(request);
   if (!parsed.ok) {
     return parsed.response;

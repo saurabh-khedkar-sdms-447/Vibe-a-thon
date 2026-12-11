@@ -1,13 +1,15 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { HostDashboard } from "@/components/HostDashboard";
+import { requireStaffPage } from "@/lib/auth";
 import { hostView } from "@/lib/reservations";
 import { readStore } from "@/lib/store";
 
 async function HostData() {
   await connection();
+  const staff = await requireStaffPage("/host");
   const view = hostView(await readStore(), new Date());
-  return <HostDashboard initial={view} />;
+  return <HostDashboard initial={view} role={staff.role} username={staff.username} />;
 }
 
 export default function HostPage() {

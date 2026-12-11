@@ -1,3 +1,4 @@
+import { isStaff, requireStaff } from "@/lib/auth-core";
 import { asString, errorResponse, failureResponse, readJsonBody, serverError } from "@/lib/http";
 import { setOrderStatus } from "@/lib/orders";
 import { hostView } from "@/lib/reservations";
@@ -9,6 +10,8 @@ function isOrderStatus(value: string): value is OrderStatus {
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const staff = requireStaff(request);
+  if (!isStaff(staff)) return staff;
   const parsed = await readJsonBody(request);
   if (!parsed.ok) return parsed.response;
   const status = asString(parsed.body.status);

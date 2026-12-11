@@ -3,12 +3,19 @@ import assert from "node:assert/strict";
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:3100";
 
+let staffCookie = "";
+
 async function call(path, body) {
   const response = await fetch(`${BASE}${path}`, {
     method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    headers: {
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(staffCookie ? { cookie: staffCookie } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  const setCookie = response.headers.get("set-cookie");
+  if (setCookie?.startsWith("tableflow_session=")) staffCookie = setCookie.split(";")[0];
   return { status: response.status, data: await response.json() };
 }
 
@@ -21,6 +28,15 @@ async function check(name, fn) {
     results.push(["FAIL", name, error.message]);
   }
 }
+
+await check("Auth: host API returns 401 without a session, and a wrong password is rejected", async () => {
+  assert.equal((await call("/api/host")).status, 401);
+  assert.equal((await call("/api/login", { username: "host", password: "wrong" })).status, 401);
+  const login = await call("/api/login", { username: "manager", password: "saffron-manager" });
+  assert.equal(login.status, 200);
+  assert.equal(login.data.role, "manager");
+  assert.ok(staffCookie.startsWith("tableflow_session="));
+});
 
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
@@ -154,7 +170,7 @@ await check("Part 2: invalid action (400), unknown id (404), disallowed action (
 await check("Security: cross-site POST is rejected (403)", async () => {
   const res = await fetch(`${BASE}/api/host/walk-ins`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
+    headers: { "Content-Type": "application/json", Origin: "https://evil.example", cookie: staffCookie },
     body: JSON.stringify({ partySize: 2 }),
   });
   assert.equal(res.status, 403);

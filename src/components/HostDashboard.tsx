@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { FloorLegend, FloorPlan } from "@/components/FloorPlan";
 import { LiveIndicator } from "@/components/LiveIndicator";
@@ -47,7 +49,8 @@ const GROUPS: Array<{ title: string; empty: string; match: (r: HostReservation) 
   },
 ];
 
-export function HostDashboard({ initial }: { initial: HostView }) {
+export function HostDashboard({ initial, role, username }: { initial: HostView; role: "host" | "manager"; username: string }) {
+  const router = useRouter();
   const [view, setViewState] = useState(initial);
   const setView = useCallback((next: HostView) => setViewState((previous) => mergeHostView(previous, next)), []);
   const [error, setError] = useState("");
@@ -166,6 +169,28 @@ export function HostDashboard({ initial }: { initial: HostView }) {
     setNotice(`${row.guestName}'s order is ${status}.`);
   }
 
+  async function refund(row: HostReservation) {
+    if (pendingId) return;
+    setPendingId(row.id);
+    setError("");
+    setNotice("");
+    const result = await requestJson<{ refundedPaise: number }>("/api/host/refunds", {
+      method: "POST",
+      body: { reservationId: row.id },
+    });
+    setPendingId(null);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setNotice(
+      result.data.refundedPaise > 0
+        ? `Simulated refund ${formatRupees(result.data.refundedPaise)} for ${row.guestName}.`
+        : `Nothing to refund for ${row.guestName}.`,
+    );
+    void refresh();
+  }
+
   const advanceRef = useRef(advanceOrder);
   useEffect(() => {
     advanceRef.current = advanceOrder;
@@ -218,6 +243,29 @@ export function HostDashboard({ initial }: { initial: HostView }) {
               {view.dateLabel} · updated {view.nowLabel}
             </p>
             <SimulatedNote />
+            <p className="mt-1 text-xs text-muted">
+              Signed in as {username} ({role})
+              {role === "manager" ? (
+                <>
+                  {" · "}
+                  <Link href="/staff/menu" className="font-medium text-ink underline decoration-line-strong underline-offset-4">
+                    Menu
+                  </Link>
+                </>
+              ) : null}
+              {" · "}
+              <button
+                type="button"
+                className="font-medium text-ink underline decoration-line-strong underline-offset-4"
+                onClick={() => {
+                  void requestJson("/api/logout", { method: "POST", body: {} }).then(() => {
+                    router.push("/login");
+                  });
+                }}
+              >
+                Log out
+              </button>
+            </p>
           </div>
           <Button
             variant="secondary"
@@ -336,6 +384,8 @@ export function HostDashboard({ initial }: { initial: HostView }) {
                         pending={pendingId}
                         onAction={onAction}
                         onAdvance={onAdvance}
+                        canRefund={role === "manager"}
+                        onRefund={refund}
                       />
                     ))}
                   </ul>
@@ -393,12 +443,16 @@ const ReservationRow = memo(function ReservationRow({
   pending,
   onAction,
   onAdvance,
+  canRefund,
+  onRefund,
 }: {
   row: HostReservation;
   highlighted: boolean;
   pending: string | null;
   onAction: (row: HostReservation, action: HostAction) => void;
   onAdvance: (row: HostReservation) => void;
+  canRefund: boolean;
+  onRefund: (row: HostReservation) => void;
 }) {
   const finished = row.status !== "booked" && row.status !== "seated";
   const showPay = row.orderStatus !== null || row.paymentStanding !== "unpaid";
@@ -470,6 +524,11 @@ const ReservationRow = memo(function ReservationRow({
             {pending === row.id ? "…" : ACTION_LABEL[action]}
           </Button>
         ))}
+        {canRefund && row.paymentStanding !== "unpaid" ? (
+          <Button size="sm" variant="secondary" disabled={pending !== null} onClick={() => onRefund(row)}>
+            Refund
+          </Button>
+        ) : null}
         {row.orderId && (row.status === "booked" || row.status === "seated") ? (
           <Button
             size="sm"

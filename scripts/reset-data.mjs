@@ -18,7 +18,7 @@ if (existsSync(dbFile)) {
     const exists = (name) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
     db.exec("BEGIN IMMEDIATE");
     try {
-      for (const name of ["payments", "order_lines", "orders", "reservations", "tables"]) {
+      for (const name of ["sessions", "login_attempts", "payments", "order_lines", "orders", "reservations", "tables"]) {
         if (exists(name)) db.exec(`DELETE FROM "${name}"`);
       }
       db.exec("COMMIT");

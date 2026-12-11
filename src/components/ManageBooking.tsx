@@ -97,13 +97,7 @@ export function ManageBooking() {
 
   return (
     <section aria-labelledby="manage-heading" className="flex flex-col gap-4">
-      <div>
-        <h2 id="manage-heading" className="text-base font-semibold">
-          Find or cancel a booking
-        </h2>
-        <p className="mt-0.5 text-sm text-muted">Use the reference and phone number from your booking.</p>
-      </div>
-      <form onSubmit={lookUp} noValidate className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+      <form onSubmit={lookUp} noValidate aria-labelledby="manage-heading" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
         <Input
           label="Reference"
           name="reference"
@@ -148,10 +142,12 @@ export function ManageBooking() {
         </div>
       ) : null}
       <Modal open={confirmOpen} title="Cancel this booking?" onClose={() => setConfirmOpen(false)}>
-        <p className="mb-5 text-sm text-muted">
-          {found ? `Booking ${found.reference} for ${found.whenLabel} will be cancelled and the table released. Any simulated payment already taken is refunded. This cannot be undone.` : null}
+        <div className="mb-5 flex flex-col gap-2">
+          <p className="text-sm text-muted">
+            {found ? `Booking ${found.reference} for ${found.whenLabel} will be cancelled and the table released. Any simulated payment already taken is refunded. This cannot be undone.` : null}
+          </p>
           <SimulatedNote />
-        </p>
+        </div>
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={() => setConfirmOpen(false)}>
             Keep booking

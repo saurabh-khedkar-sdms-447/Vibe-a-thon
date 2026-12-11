@@ -4,8 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const LINKS = [
-  { href: "/", label: "Book", long: "Book a table" },
-  { href: "/host", label: "Host", long: "Host floor" },
+  { href: "/reserve", label: "Reserve", long: "Reserve" },
+  { href: "/booking", label: "Booking", long: "My booking" },
+  { href: "/host", label: "Host", long: "Host" },
 ] as const;
 
 export function AppNav() {

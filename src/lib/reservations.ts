@@ -436,6 +436,7 @@ export function applyHostAction(
   reservationId: string,
   action: HostAction,
   now: Date,
+  options?: { refund?: boolean },
 ): Outcome<Reservation & { refundedPaise?: number }> {
   const reservation = store.reservations.find((r) => r.id === reservationId);
   if (!reservation) {
@@ -490,6 +491,9 @@ export function applyHostAction(
       break;
   }
   if (action === "cancel" || action === "no_show") {
+    if (options?.refund === false) {
+      return { ok: true, value: { ...updated, refundedPaise: 0 }, store: replace(store, updated) };
+    }
     const refunded = refundSettled(replace(store, updated), reservation.id, now);
     return { ok: true, value: { ...updated, refundedPaise: refunded.refundedPaise }, store: refunded.store };
   }

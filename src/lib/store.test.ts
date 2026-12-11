@@ -57,7 +57,7 @@ describe("SQLite store", () => {
     assert.equal(existsSync(path.join(dataDir, "store.json")), false);
     assert.equal(existsSync(path.join(dataDir, "store.json.migrated")), true);
     const db = new DatabaseSync(DB_FILE);
-    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 4);
+    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 5);
     db.close();
   });
 

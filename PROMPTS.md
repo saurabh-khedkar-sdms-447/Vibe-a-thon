@@ -112,3 +112,40 @@ Add a menu (about 15 seeded items with categories, prices, veg/non-veg, availabi
 ```
 Run lint, build and all tests, and click through the whole journey: book, pre-order, pay deposit, seat, order at table, pay, complete, plus conflict, walk-in, no-show and cancel/refund. Fix bugs. Update README.md (new assumptions, architecture, simulated payment note, demo script) and make sure PROMPTS.md has every prompt. Commit and push.
 ```
+
+### 13. Public landing page
+- Time: 2026-12-11 ~17:52 IST
+- Prompt:
+
+```
+Build a public landing page at / for the restaurant (invent a name and keep it consistent): hero with a clear "Reserve a table" action, today's opening hours, a menu section from the seeded menu (categories, veg/non-veg marks, prices), a short about/location section, and a footer. Move the guest booking flow to /reserve and the "find my booking" flow to /booking. Use the existing design system; it must be responsive and fast, with a sticky header and no generic template look. Done when I've seen the page rendered at desktop and mobile widths and the Reserve button leads into the booking flow.
+```
+
+### 14. Staff authentication
+- Time: 2026-12-11 ~17:55 IST
+- Prompt:
+
+```
+Add staff authentication: /login with a username and password, passwords hashed with node:crypto scrypt, an httpOnly sameSite session cookie stored in SQLite with expiry, logout, and a seeded host and manager account (show demo credentials on the login page and in README). Protect /host and every host API route in one middleware or helper, so there are no unprotected writes. Return 401 for API calls and redirect pages to /login with a return path. Manager-only: menu management and refunds. Rate-limit login attempts. Guest routes stay public, but cancelling a booking needs the reference plus the matching phone. Add tests for the protected routes, wrong password, expired session and role checks. Done when the host page is unreachable without logging in, and the tests pass.
+```
+
+### 15. Final pass, submission, commit and push
+- Time: 2026-12-11 ~17:59 IST
+- Prompt:
+
+```
+Final pass. Do not add features. Verify the app end to end, fix every problem you find, and make it submission-ready.
+
+1. Run lint, build and all tests, plus the API checks against an isolated data directory. Fix every failure.
+2. Open the running app and walk the full journey with real clicks: landing page, reserve, pre-order, pay (simulated), staff login, floor view, seat, table order, complete, then walk-in, no-show, cancel and refund. Confirm a booking in one tab appears live in another. Confirm /host and the host APIs reject requests without a login.
+3. Try to break it: double-submit, two simultaneous bookings for the last table, an oversized party, a past time, a wrong phone on cancel, a payment retry, an expired session. Fix anything that crashes, double-books or double-charges.
+4. Check every screen at phone and desktop widths. Fix weak layouts, inconsistent spacing or colour, missing loading, empty, error and success states, and anything that looks unfinished. Remove dead links, console errors and leftover placeholders.
+5. Check a clean start: delete node_modules, the build output and the database, then run npm install, the single run command and the seed. The app must work from scratch.
+6. Update README.md: problem understanding, approach and architecture, all assumptions (state clearly that payment is simulated and the staff login is demo credentials), features, how to run, demo credentials, a 3-minute demo script, how AI was used, and future scope.
+7. Make sure PROMPTS.md contains every prompt I used, in order. Make sure .gitignore covers node_modules, .next and local data files, and that no secrets or company or client code are in the repo.
+8. Commit with a clear message and push to origin. Report what was verified, what was fixed, and anything known to be incomplete.
+
+Done when: build, lint and tests pass, the full journey works from a clean start, every screen has been visually checked, and the push has succeeded.
+```
+
+
