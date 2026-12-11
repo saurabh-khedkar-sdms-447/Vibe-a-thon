@@ -1,4 +1,4 @@
-# TableFlow — reservations and seating for Saffron Table
+# TableFlow — reservations and seating for Savera Table
 
 A guest site and a live host floor for one restaurant. Built solo in the Stark Vibe-a-thon (11 Dec 2026) for the problem: *"Design a solution to improve restaurant table reservations and seating management."*
 
@@ -32,7 +32,7 @@ Staff sessions are random tokens. SQLite stores only a SHA-256 of the token. The
 
 Each item is an assumption, not a stated requirement.
 
-- One restaurant, named Saffron Table, at 14 Residency Lane, Bengaluru. The address is invented. Tables are not combined.
+- One restaurant, named Savera Table, at 14 Residency Lane, Bengaluru. The address is invented. Tables are not combined.
 - Hours are the same every day: open 11:00, last seating 21:00, close 22:30, timezone Asia/Kolkata.
 - Turn time is 90 minutes, slots are every 15 minutes, and bookings can be made up to 30 days ahead.
 - Grace is 15 minutes: a party can be seated 15 minutes early, and is late (and can be marked no-show) 15 minutes after its time.

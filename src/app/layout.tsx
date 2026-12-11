@@ -25,8 +25,8 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
-  title: "TableFlow — Saffron Table",
-  description: "Saffron Table, a neighbourhood kitchen in Bengaluru. Reserve a table, see today's hours, and read the menu.",
+  title: "TableFlow — Savera Table",
+  description: "Savera Table, a neighbourhood kitchen in Bengaluru. Reserve a table, see today's hours, and read the menu.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -1,5 +1,5 @@
 export const RESTAURANT_CONFIG = {
-  name: "Saffron Table",
+  name: "Savera Table",
   tagline: "A neighbourhood kitchen for long lunches and late tables.",
   address: "14 Residency Lane",
   city: "Bengaluru",
